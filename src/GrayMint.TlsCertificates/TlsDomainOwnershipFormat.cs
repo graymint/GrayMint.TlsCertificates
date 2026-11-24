@@ -49,6 +49,7 @@ public sealed class TlsDomainOwnershipFormat
     {
         var name = TlsDomain.NormalizeName(domain)
                    ?? throw new ArgumentException($"Not a domain name: '{domain}'.", nameof(domain));
+
         var recordName = $"{Label}.{name}";
         return recordName.Length <= MaxNameLength
             ? recordName
@@ -78,6 +79,7 @@ public sealed class TlsDomainOwnershipFormat
         if (string.IsNullOrWhiteSpace(ValuePrefix) || ValuePrefix != ValuePrefix.Trim() || ValuePrefix.Length > MaxValuePrefixLength)
             throw new ArgumentException(
                 $"{nameof(ValuePrefix)} is required, of up to {MaxValuePrefixLength} characters with no whitespace around it: '{ValuePrefix}'.");
+
         if (string.IsNullOrWhiteSpace(Purpose))
             throw new ArgumentException($"{nameof(Purpose)} is required: the host's own, so its values are its own.");
     }

@@ -50,9 +50,9 @@ public sealed class TestTlsHost : IAsyncDisposable
         Services = services.BuildServiceProvider();
     }
 
-    public static async Task<TestTlsHost> Create(TestDatabaseProvider provider, CancellationToken cancellationToken,
+    public static async Task<TestTlsHost> Create(TestDatabaseProvider provider,
         Action<TlsCertificatesOptions>? configure = null, Action<TlsCertificateRenewalOptions>? configureRenewal = null,
-        bool realAuthority = false)
+        bool realAuthority = false, CancellationToken cancellationToken = default)
     {
         var host = new TestTlsHost(provider, configure, configureRenewal, realAuthority);
         try {
@@ -85,10 +85,12 @@ public sealed class TestTlsHost : IAsyncDisposable
             options.DirectoryUri = FakeDirectoryUri;
             options.SelfCheckHandlerFactory = serviceProvider =>
                 new TestChallengeHandler(serviceProvider.GetRequiredService<TlsCertificateStore>(), Domains);
+
             options.NewDomainDelay = TimeSpan.Zero;
             options.PollInterval = TimeSpan.FromMilliseconds(100);
             _configureRenewal?.Invoke(options);
         });
+
         if (!_realAuthority)
             services.AddSingleton<IAcmeClient>(AcmeClient);
     }
@@ -121,10 +123,13 @@ public sealed class TestTlsHost : IAsyncDisposable
         return new TlsCertificatesDbContext(options.Options);
     }
 
+    // A deadline of its own, not the test's token: a cancelled test must still drop its database. A minute ends only
+    // a drop the server never answers.
     public async ValueTask DisposeAsync()
     {
         await Services.DisposeAsync();
         await using var dbContext = CreateDbContext();
-        await dbContext.Database.EnsureDeletedAsync();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        await dbContext.Database.EnsureDeletedAsync(deadline.Token);
     }
 }

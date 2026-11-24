@@ -14,19 +14,20 @@ public sealed class TlsDomainChecker
     private readonly ITlsDomainDns _dns;
     private readonly TlsDomainOwnershipFormat _ownershipFormat;
 
+    /// <summary>The name users' domains point to, in its one form, to show them.</summary>
+    public string TargetCName { get; }
+
     internal TlsDomainChecker(ITlsDomainDns dns, IOptions<TlsDomainCheckOptions> options)
     {
         _dns = dns;
         _ownershipFormat = options.Value.OwnershipFormat
                            ?? throw new ArgumentException(
                                $"{nameof(TlsDomainCheckOptions.OwnershipFormat)} is required.", nameof(options));
+
         TargetCName = TlsDomain.NormalizeName(options.Value.TargetCName)
                       ?? throw new ArgumentException(
                           $"{nameof(TlsDomainCheckOptions.TargetCName)} must be a domain name.", nameof(options));
     }
-
-    /// <summary>The name users' domains point to, in its one form, to show them.</summary>
-    public string TargetCName { get; }
 
     /// <summary>Whether the domain's own CNAME record names <see cref="TargetCName"/>.</summary>
     /// <param name="domain">The user's domain, in any form <see cref="TlsDomain.NormalizeName"/> takes.</param>
@@ -42,6 +43,7 @@ public sealed class TlsDomainChecker
     {
         var name = TlsDomain.NormalizeName(domain)
                    ?? throw new ArgumentException($"Not a domain name: '{domain}'.", nameof(domain));
+
         var target = await _dns.GetCName(name, TargetCName, cancellationToken);
         if (target == null)
             return new TlsDomainTargetResult { Status = TlsDomainTargetStatus.NoCName };

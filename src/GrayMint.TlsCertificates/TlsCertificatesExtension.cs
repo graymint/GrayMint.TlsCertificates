@@ -37,8 +37,10 @@ public static class TlsCertificatesExtension
                 serviceProvider.GetRequiredService<ITlsCertificateDomains>(),
                 serviceProvider.GetRequiredService<IOptions<TlsCertificatesOptions>>(),
                 serviceProvider.GetRequiredService<TimeProvider>()));
+
             services.AddScoped(serviceProvider =>
                 new TlsCertificateService(serviceProvider.GetRequiredService<TlsCertificatesDbContext>()));
+
             services.AddSingleton(serviceProvider => new TlsCertificateSelector(
                 serviceProvider.GetRequiredService<TlsCertificateStore>().GetPfx,
                 new TlsCertificateSelectorOptions {
@@ -48,6 +50,7 @@ public static class TlsCertificatesExtension
                 },
                 serviceProvider.GetRequiredService<ILogger<TlsCertificateSelector>>(),
                 serviceProvider.GetRequiredService<TimeProvider>()));
+
             services.AddHostedService<TlsCertificatesStartup>();
             return services;
         }
@@ -91,9 +94,11 @@ public static class TlsCertificatesExtension
                 DirectoryUri = options.DirectoryUri,
                 HttpClient = options.AuthorityHttpClient
             }));
+
             services.AddSingleton(serviceProvider => new AcmeCertificateIssuer(
                 serviceProvider.GetRequiredService<IAcmeClient>(),
                 serviceProvider.GetRequiredService<ILogger<AcmeCertificateIssuer>>()));
+
             services.AddScoped(serviceProvider => new TlsCertificateRenewer(
                 serviceProvider.GetRequiredService<TlsCertificatesDbContext>(),
                 serviceProvider.GetRequiredService<ITlsCertificateDomains>(),
@@ -103,6 +108,7 @@ public static class TlsCertificatesExtension
                 serviceProvider.GetRequiredService<IOptions<TlsCertificateRenewalOptions>>(),
                 serviceProvider.GetRequiredService<TimeProvider>(),
                 serviceProvider.GetRequiredService<ILogger<TlsCertificateRenewer>>()));
+
             services.AddHostedService<TlsCertificateRenewalJob>();
             return services;
         }
@@ -126,9 +132,11 @@ public static class TlsCertificatesExtension
             services.TryAddSingleton<ITlsDomainDns>(serviceProvider => new TlsDomainDns(
                 serviceProvider.GetRequiredService<IOptions<TlsDomainCheckOptions>>(),
                 serviceProvider.GetService<ILogger<TlsDomainDns>>() ?? NullLogger<TlsDomainDns>.Instance));
+
             services.AddSingleton(serviceProvider => new TlsDomainChecker(
                 serviceProvider.GetRequiredService<ITlsDomainDns>(),
                 serviceProvider.GetRequiredService<IOptions<TlsDomainCheckOptions>>()));
+
             return services;
         }
     }
@@ -148,6 +156,7 @@ public static class TlsCertificatesExtension
         await using var scope = serviceProvider.CreateAsyncScope();
         await TlsCertificatesSetup.Run(scope.ServiceProvider.GetRequiredService<TlsCertificatesDbContext>(),
             cancellationToken);
+
         return serviceProvider;
     }
 }

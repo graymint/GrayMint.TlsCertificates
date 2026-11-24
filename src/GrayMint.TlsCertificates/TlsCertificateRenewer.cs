@@ -69,12 +69,14 @@ public sealed class TlsCertificateRenewer
             return await RunWithLease(cancellationToken);
         }
         finally {
-            // by its owner alone, so a run that lost the lease doesn't give back another's
+            // By its owner alone, so a run that lost the lease doesn't give back another's. A deadline of its own, as the
+            // run's token may be canceled already; a minute ends only a write the database never answers.
+            using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
             await _dbContext.Metadata
                 .Where(x => x.MetadataId == TlsCertificatesDbContext.MetadataRowId && x.LeaseOwner == _leaseOwner)
                 .ExecuteUpdateAsync(x => x
                     .SetProperty(y => y.LeaseOwner, (string?)null)
-                    .SetProperty(y => y.LeaseExpirationTime, (DateTime?)null), CancellationToken.None);
+                    .SetProperty(y => y.LeaseExpirationTime, (DateTime?)null), deadline.Token);
         }
     }
 
@@ -84,18 +86,22 @@ public sealed class TlsCertificateRenewer
             .Select(TlsDomain.Normalize)
             .OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
+
         var certificates = await _dbContext.Certificates
             .AsNoTracking()
             .ToDictionaryAsync(x => x.Domain, StringComparer.Ordinal, cancellationToken);
+
         var now = Now;
 
         // A domain the host no longer serves is renewed no more, and goes once its certificate has expired: one served
-        // again before then has it at once, and orders none the authority has just issued.
-        var removed = certificates.Values
+        // again before then has it at once, and orders none the authority has just issued. A list, not an array, so the
+        // query's Contains is Enumerable's, not the span's that C# 14 picks for an array.
+        IReadOnlyList<string> removed = certificates.Values
             .Where(x => !domains.Contains(x.Domain) && (x.ExpirationTime == null || x.ExpirationTime <= now))
             .Select(x => x.Domain)
             .ToArray();
-        if (removed.Length > 0)
+
+        if (removed.Count > 0)
             await _dbContext.Certificates.Where(x => removed.Contains(x.Domain)).ExecuteDeleteAsync(cancellationToken);
 
         var newDomains = domains.Where(x => !certificates.ContainsKey(x)).ToArray();
@@ -157,9 +163,30 @@ public sealed class TlsCertificateRenewer
     // true if the domain got its certificate
     private async Task<bool> Order(string domain, CancellationToken cancellationToken)
     {
-        byte[] pfx;
+        if (await Issue(domain, cancellationToken) is not { } pfx)
+            return false;
+
+        // The authority has signed, so what fails from here is the host's, not the order's: it is logged, not kept as
+        // the domain's error, and the next run orders again, as the authority allows a few certificates a week for a
+        // domain.
         try {
-            pfx = await _issuer.Issue(new AcmeIssueRequest {
+            await Keep(domain, pfx, cancellationToken);
+            _logger.LogInformation("A certificate has been issued. Domain: {Domain}", domain);
+            return true;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested) {
+            _logger.LogError(ex, "A certificate was issued but could not be kept; the next run orders it again. " +
+                                 "Domain: {Domain}", domain);
+
+            return false;
+        }
+    }
+
+    // the certificate the authority signed, as PFX; null when the order failed, whose error the domain keeps
+    private async Task<ReadOnlyMemory<byte>?> Issue(string domain, CancellationToken cancellationToken)
+    {
+        try {
+            return await _issuer.Issue(new AcmeIssueRequest {
                 AccountKeyPem = await GetAccountKey(cancellationToken),
                 Domain = domain,
                 PublishChallenge = (challenge, ct) => SetChallenge(domain, challenge, ct),
@@ -173,21 +200,7 @@ public sealed class TlsCertificateRenewer
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested) {
             _logger.LogWarning(ex, "A certificate could not be ordered. Domain: {Domain}", domain);
             await SetError(domain, ex, cancellationToken);
-            return false;
-        }
-
-        // The authority has signed, so what fails from here is the host's, not the order's: it is logged, not kept as
-        // the domain's error, and the next run orders again, as the authority allows a few certificates a week for a
-        // domain.
-        try {
-            await Keep(domain, pfx, cancellationToken);
-            _logger.LogInformation("A certificate has been issued. Domain: {Domain}", domain);
-            return true;
-        }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested) {
-            _logger.LogError(ex, "A certificate was issued but could not be kept; the next run orders it again. " +
-                                 "Domain: {Domain}", domain);
-            return false;
+            return null;
         }
     }
 
@@ -197,14 +210,17 @@ public sealed class TlsCertificateRenewer
         return factory == null ? null : () => factory(_serviceProvider);
     }
 
-    private async Task Keep(string domain, byte[] pfx, CancellationToken cancellationToken)
+    private async Task Keep(string domain, ReadOnlyMemory<byte> pfx, CancellationToken cancellationToken)
     {
         // the certificate with the key, for its dates and thumbprint; the key is read as it is used by no one here
-        var certificates = X509CertificateLoader.LoadPkcs12Collection(pfx, password: null, X509KeyStorageFlags.EphemeralKeySet);
+        var certificates = X509CertificateLoader.LoadPkcs12Collection(pfx.Span, password: default,
+            X509KeyStorageFlags.EphemeralKeySet);
+
         try {
             var certificate = certificates.FirstOrDefault(x => x.HasPrivateKey)
                               ?? throw new InvalidOperationException("The issued PFX has no certificate with a private key.");
-            var protectedPfx = _protector.Protect(Convert.ToBase64String(pfx));
+
+            var protectedPfx = _protector.Protect(Convert.ToBase64String(pfx.Span));
             var thumbprint = certificate.Thumbprint;
             var issueTime = certificate.NotBefore.ToUniversalTime();
             var expirationTime = certificate.NotAfter.ToUniversalTime();
@@ -238,6 +254,7 @@ public sealed class TlsCertificateRenewer
             // the host's own, such as a database's or a protector's, whose words are for its log alone
             _ => (TlsCertificateErrorCode.Failed, FailedMessage)
         };
+
         if (message.Length > MaxErrorMessageLength)
             message = message[..MaxErrorMessageLength];
 
@@ -282,6 +299,7 @@ public sealed class TlsCertificateRenewer
         var account = await _dbContext.Accounts
             .AsNoTracking()
             .SingleOrDefaultAsync(x => x.DirectoryUri == _directoryUri, cancellationToken);
+
         if (account != null)
             return _accountKey = _protector.Unprotect(account.AccountKey);
 
@@ -291,6 +309,7 @@ public sealed class TlsCertificateRenewer
             AccountKey = _protector.Protect(accountKey),
             CreatedTime = Now
         });
+
         await _dbContext.SaveChangesAsync(cancellationToken);
         _dbContext.ChangeTracker.Clear();
         _logger.LogInformation("An ACME account has been made. DirectoryUri: {DirectoryUri}", _directoryUri);
@@ -309,6 +328,7 @@ public sealed class TlsCertificateRenewer
             .ExecuteUpdateAsync(x => x
                 .SetProperty(y => y.LeaseOwner, _leaseOwner)
                 .SetProperty(y => y.LeaseExpirationTime, expirationTime), cancellationToken);
+
         return taken == 1;
     }
 }

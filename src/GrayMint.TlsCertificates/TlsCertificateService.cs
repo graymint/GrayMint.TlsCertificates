@@ -23,6 +23,7 @@ public sealed class TlsCertificateService
             .AsNoTracking()
             .OrderBy(x => x.Domain)
             .ToArrayAsync(cancellationToken);
+
         return certificates.Select(ToInfo).ToArray();
     }
 
@@ -39,6 +40,7 @@ public sealed class TlsCertificateService
         var certificate = await _dbContext.Certificates
             .AsNoTracking()
             .SingleOrDefaultAsync(x => x.Domain == name, cancellationToken);
+
         return certificate == null ? null : ToInfo(certificate);
     }
 
@@ -62,6 +64,7 @@ public sealed class TlsCertificateService
         var updated = await _dbContext.Certificates
             .Where(x => x.Domain == name && x.ErrorCount > 0)
             .ExecuteUpdateAsync(x => x.SetProperty(y => y.ErrorCount, 0), cancellationToken);
+
         return updated == 1;
     }
 

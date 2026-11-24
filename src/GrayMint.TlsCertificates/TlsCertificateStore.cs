@@ -56,6 +56,7 @@ public sealed class TlsCertificateStore
             .Where(x => x.Domain == name && x.Pfx != null)
             .Select(x => x.Pfx)
             .SingleOrDefaultAsync(cancellationToken);
+
         if (protectedPfx == null) {
             _missTimes[name] = now;
             return null;

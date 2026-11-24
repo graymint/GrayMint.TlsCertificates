@@ -33,7 +33,7 @@ public static class TlsCertificatesWebExtension
         public ListenOptions UseTlsCertificates()
         {
             var selector = listenOptions.ApplicationServices.GetRequiredService<TlsCertificateSelector>();
-            return TlsCertificateSelectorExtensions.UseHttps(listenOptions, selector);
+            return listenOptions.UseHttps(selector);
         }
     }
 }

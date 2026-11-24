@@ -29,26 +29,32 @@ internal static class TlsCertificatesSetup
         if (!await databaseCreator.ExistsAsync(cancellationToken))
             await databaseCreator.CreateAsync(cancellationToken);
 
-        // the tables and their version are made together, or neither
-        await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken)) {
-            var tableCount = await CountTables(dbContext, cancellationToken);
-            if (tableCount == 0) {
-                await databaseCreator.CreateTablesAsync(cancellationToken);
-                dbContext.Metadata.Add(new MetadataModel {
-                    MetadataId = TlsCertificatesDbContext.MetadataRowId,
-                    SchemaVersion = TlsCertificatesSchema.Version
-                });
-                await dbContext.SaveChangesAsync(cancellationToken);
-            }
-            else if (tableCount != TableCount)
-                throw new InvalidOperationException(
-                    $"Only some of the certificates' tables are in the schema {TlsCertificatesSchema.Name}, and the " +
-                    "setup doesn't know how they came to be so. It changed nothing.");
-
-            await transaction.CommitAsync(cancellationToken);
-        }
-
+        await CreateTables(dbContext, databaseCreator, cancellationToken);
         await ThrowIfNotReady(dbContext, cancellationToken);
+    }
+
+    // The tables and their version are made together, or neither, when none of the tables is there; in a transaction of
+    // its own, over before ThrowIfNotReady reads them.
+    private static async Task CreateTables(TlsCertificatesDbContext dbContext, IRelationalDatabaseCreator databaseCreator,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var tableCount = await CountTables(dbContext, cancellationToken);
+        if (tableCount == 0) {
+            await databaseCreator.CreateTablesAsync(cancellationToken);
+            dbContext.Metadata.Add(new MetadataModel {
+                MetadataId = TlsCertificatesDbContext.MetadataRowId,
+                SchemaVersion = TlsCertificatesSchema.Version
+            });
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        else if (tableCount != TableCount)
+            throw new InvalidOperationException(
+                $"Only some of the certificates' tables are in the schema {TlsCertificatesSchema.Name}, and the " +
+                "setup doesn't know how they came to be so. It changed nothing.");
+
+        await transaction.CommitAsync(cancellationToken);
     }
 
     // So a host that never ran the setup stops at its start, not at its first connection; and so does a build of the
@@ -64,6 +70,7 @@ internal static class TlsCertificatesSetup
             .AsNoTracking()
             .Select(x => x.SchemaVersion)
             .ToArrayAsync(cancellationToken);
+
         if (versions is not [TlsCertificatesSchema.Version])
             throw new InvalidOperationException(
                 $"The certificates' tables in the schema {TlsCertificatesSchema.Name} are of version " +

@@ -11,7 +11,7 @@ namespace GrayMint.TlsCertificates;
 internal sealed class TlsDomainDns : ITlsDomainDns
 {
     private readonly ILogger _logger;
-    private readonly LookupClient[] _clients;
+    private readonly IReadOnlyList<LookupClient> _clients;
 
     public TlsDomainDns(IOptions<TlsDomainCheckOptions> options, ILogger<TlsDomainDns> logger)
     {
@@ -22,7 +22,8 @@ internal sealed class TlsDomainDns : ITlsDomainDns
             clients.Add(new LookupClient(Configure(new LookupClientOptions(), timeout)));
         clients.AddRange(options.Value.DnsServers
             .Select(server => new LookupClient(Configure(new LookupClientOptions(server), timeout))));
-        _clients = [.. clients];
+
+        _clients = clients;
     }
 
     // no cache: a user who has fixed a record and saves again is asked about it again
@@ -50,6 +51,7 @@ internal sealed class TlsDomainDns : ITlsDomainDns
 
             return null;
         }, cancellationToken);
+
         return target ?? otherTarget;
     }
 
@@ -58,6 +60,7 @@ internal sealed class TlsDomainDns : ITlsDomainDns
         var record = await Ask(name, QueryType.TXT,
             response => response.Answers.TxtRecords().FirstOrDefault(x => IsOf(x, name) && Holds(x, value)),
             cancellationToken);
+
         return record != null;
     }
 
@@ -120,6 +123,7 @@ internal sealed class TlsDomainDns : ITlsDomainDns
 
             _logger.LogDebug("A DNS server answered with an error. Name: {Name}, Type: {Type}, Server: {Server}, Error: {Error}",
                 name, type, response.NameServer, response.ErrorMessage);
+
             return null;
         }
         catch (Exception ex) {

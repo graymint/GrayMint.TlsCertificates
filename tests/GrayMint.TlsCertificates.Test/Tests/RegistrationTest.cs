@@ -20,8 +20,8 @@ public class RegistrationTest
         using var scope = serviceProvider.CreateScope();
 
         var hostDbContext = scope.ServiceProvider.GetRequiredService<HostDbContext>();
-        StringAssert.Contains(hostDbContext.Database.GetConnectionString(), "Initial Catalog=host");
+        Assert.Contains("Initial Catalog=host", hostDbContext.Database.GetConnectionString() ?? "");
         var moduleDbContext = scope.ServiceProvider.GetRequiredService<TlsCertificatesDbContext>();
-        StringAssert.Contains(moduleDbContext.Database.GetConnectionString(), "Initial Catalog=module");
+        Assert.Contains("Initial Catalog=module", moduleDbContext.Database.GetConnectionString() ?? "");
     }
 }

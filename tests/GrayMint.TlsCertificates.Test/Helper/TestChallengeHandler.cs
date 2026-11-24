@@ -18,6 +18,7 @@ public sealed class TestChallengeHandler(TlsCertificateStore store, TestDomains 
         var answer = uri.AbsolutePath.StartsWith(PathPrefix, StringComparison.Ordinal)
             ? await store.GetKeyAuthorization(uri.Host, uri.AbsolutePath[PathPrefix.Length..], cancellationToken)
             : null;
+
         return answer == null
             ? new HttpResponseMessage(HttpStatusCode.NotFound)
             : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer) };

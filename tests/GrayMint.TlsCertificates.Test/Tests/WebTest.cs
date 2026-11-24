@@ -15,6 +15,9 @@ namespace GrayMint.TlsCertificates.Test.Tests;
 [TestClass]
 public class WebTest(TestContext testContext)
 {
+    // one client for every test, as an app keeps one; each request names its server's address
+    private static readonly HttpClient HttpClient = new();
+
     private CancellationToken CancellationToken => testContext.CancellationToken;
 
     private static async Task<WebApplication> StartWebServer(TestTlsHost host, CancellationToken cancellationToken)
@@ -25,9 +28,10 @@ public class WebTest(TestContext testContext)
             kestrel.Listen(IPAddress.Loopback, 0);
             kestrel.Listen(IPAddress.Loopback, 0, listen => listen.UseTlsCertificates());
         });
+
         var app = builder.Build();
         app.UseTlsCertificateChallenges();
-        app.Run(context => context.Response.WriteAsync($"the page of {context.Request.Host.Host}"));
+        app.Run(context => context.Response.WriteAsync($"the page of {context.Request.Host.Host}", context.RequestAborted));
         await app.StartAsync(cancellationToken);
         return app;
     }
@@ -36,6 +40,7 @@ public class WebTest(TestContext testContext)
     {
         var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses
                         ?? throw new InvalidOperationException("The server has no addresses.");
+
         return new Uri(addresses.ElementAt(index)).Port;
     }
 
@@ -49,6 +54,7 @@ public class WebTest(TestContext testContext)
             // an IP address as the target host sends no name, as a client that names none
             TargetHost = serverName ?? IPAddress.Loopback.ToString()
         }, cancellationToken);
+
         return sslStream.RemoteCertificate?.Subject ?? throw new InvalidOperationException("No certificate came.");
     }
 
@@ -57,8 +63,9 @@ public class WebTest(TestContext testContext)
     public async Task Each_domain_is_served_with_its_certificate_and_an_unknown_name_with_the_default(
         TestDatabaseProvider provider)
     {
-        await using var host = await TestTlsHost.Create(provider, CancellationToken,
-            configure: options => options.DefaultDomain = "default.example.com");
+        await using var host = await TestTlsHost.Create(provider,
+            configure: options => options.DefaultDomain = "default.example.com", cancellationToken: CancellationToken);
+
         host.Domains.Add("default.example.com");
         var domain = host.Domains.Add();
         await host.Renew(CancellationToken);
@@ -74,28 +81,30 @@ public class WebTest(TestContext testContext)
     [EveryDatabase]
     public async Task Challenge_of_an_order_under_way_is_answered_on_http(TestDatabaseProvider provider)
     {
-        await using var host = await TestTlsHost.Create(provider, CancellationToken);
+        await using var host = await TestTlsHost.Create(provider, cancellationToken: CancellationToken);
         var domain = host.Domains.Add();
         await using var app = await StartWebServer(host, CancellationToken);
-        using var httpClient = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{Port(app, 0)}") };
+        var server = new Uri($"http://127.0.0.1:{Port(app, 0)}");
         var answers = new List<string>();
         host.AcmeClient.OnValidate = async order => {
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"/.well-known/acme-challenge/{order.Token}");
+            using var request = new HttpRequestMessage(HttpMethod.Get,
+                new Uri(server, $"/.well-known/acme-challenge/{order.Token}"));
+
             request.Headers.Host = domain;
-            using var response = await httpClient.SendAsync(request, CancellationToken);
+            using var response = await HttpClient.SendAsync(request, CancellationToken);
             answers.Add($"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync(CancellationToken)}");
         };
 
         await host.Renew(CancellationToken);
 
         var order = answers.Single();
-        StringAssert.StartsWith(order, "200 ");
-        StringAssert.EndsWith(order, ".thumbprint");
+        Assert.StartsWith("200 ", order);
+        Assert.EndsWith(".thumbprint", order);
 
         // and the app gets the rest
-        using var page = new HttpRequestMessage(HttpMethod.Get, "/");
+        using var page = new HttpRequestMessage(HttpMethod.Get, new Uri(server, "/"));
         page.Headers.Host = domain;
-        using var pageResponse = await httpClient.SendAsync(page, CancellationToken);
+        using var pageResponse = await HttpClient.SendAsync(page, CancellationToken);
         Assert.AreEqual($"the page of {domain}", await pageResponse.Content.ReadAsStringAsync(CancellationToken));
     }
 }

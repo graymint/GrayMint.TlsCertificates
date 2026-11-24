@@ -38,6 +38,7 @@ public class DomainCheckTest(TestContext testContext)
             options.DnsServers = [TestDnsServer];
             configure?.Invoke(options);
         });
+
         return services.BuildServiceProvider().GetRequiredService<TlsDomainChecker>();
     }
 
@@ -105,6 +106,7 @@ public class DomainCheckTest(TestContext testContext)
         // alone, it says where the domain pointed
         var stale = await CreateChecker(options => options.DnsServers = [StaleDnsServer])
             .CheckTarget("moved.example.test", CancellationToken);
+
         Assert.AreEqual(TlsDomainTargetStatus.OtherTarget, stale.Status);
         Assert.AreEqual("old.example.test", stale.Target);
     }
@@ -166,6 +168,7 @@ public class DomainCheckTest(TestContext testContext)
 
         await Assert.ThrowsExactlyAsync<TlsDomainLookupException>(() =>
             checker.CheckTarget("shop.example.test", CancellationToken));
+
         await Assert.ThrowsExactlyAsync<TlsDomainLookupException>(() =>
             checker.HasOwnershipRecord("shop.example.test", "alice", CancellationToken));
     }
@@ -174,8 +177,9 @@ public class DomainCheckTest(TestContext testContext)
     public async Task A_server_that_does_not_answer_does_not_hold_up_one_that_does()
     {
         using var silent = new TestSilentDnsServer();
+        var silentServer = silent.EndPoint;
         var checker = CreateChecker(options => {
-            options.DnsServers = [silent.EndPoint, TestDnsServer];
+            options.DnsServers = [silentServer, TestDnsServer];
             options.LookupTimeout = TimeSpan.FromSeconds(5);
         });
 
@@ -192,10 +196,12 @@ public class DomainCheckTest(TestContext testContext)
     public async Task A_cancelled_check_stops_at_once()
     {
         using var silent = new TestSilentDnsServer();
+        var silentServer = silent.EndPoint;
         var checker = CreateChecker(options => {
-            options.DnsServers = [silent.EndPoint];
+            options.DnsServers = [silentServer];
             options.LookupTimeout = TimeSpan.FromSeconds(10);
         });
+
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
         cancellation.CancelAfter(TimeSpan.FromMilliseconds(300));
 
@@ -215,6 +221,7 @@ public class DomainCheckTest(TestContext testContext)
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => checker.CheckTarget("shop.example.com:443", CancellationToken));
         await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
             checker.HasOwnershipRecord("*.example.com", "alice", CancellationToken));
+
         Assert.IsEmpty(dns.Lookups);
     }
 
@@ -229,8 +236,8 @@ public class DomainCheckTest(TestContext testContext)
 
         Assert.AreEqual(TlsDomainTargetStatus.PointsHere, target.Status);
         Assert.IsTrue(owned);
-        CollectionAssert.AreEqual(
-            new[] { $"CNAME shop.example.com {Target}", $"TXT _domain-verify.shop.example.com {AliceValue}" },
+        Assert.AreSequenceEqual(
+            [$"CNAME shop.example.com {Target}", $"TXT _domain-verify.shop.example.com {AliceValue}"],
             dns.Lookups.ToArray());
     }
 

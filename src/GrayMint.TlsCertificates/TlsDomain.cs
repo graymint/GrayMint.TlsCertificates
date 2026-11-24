@@ -31,6 +31,7 @@ public static class TlsDomain
             if (host.IndexOf(':', colon + 1) >= 0 ||
                 !int.TryParse(host.AsSpan(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out _))
                 return null;
+
             host = host[..colon];
         }
 
@@ -48,12 +49,11 @@ public static class TlsDomain
         if (host.Length > MaxLength || !host.Contains('.') || Uri.CheckHostName(host) != UriHostNameType.Dns)
             return null;
 
-        foreach (var label in host.Split('.'))
-            if (label.Length is 0 or > MaxLabelLength || label.StartsWith('-') || label.EndsWith('-') ||
-                label.Any(c => c is not ((>= 'a' and <= 'z') or (>= '0' and <= '9') or '-')))
-                return null;
-
-        return host;
+        return host.Split('.').Any(label =>
+            label.Length is 0 or > MaxLabelLength || label.StartsWith('-') || label.EndsWith('-') ||
+            label.Any(c => c is not (>= 'a' and <= 'z' or >= '0' and <= '9' or '-')))
+            ? null
+            : host;
     }
 
     /// <summary>

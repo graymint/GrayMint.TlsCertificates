@@ -20,9 +20,8 @@ public sealed class TestProtector : ITlsCertificateProtector
 
     public string Unprotect(string protectedText)
     {
-        if (!protectedText.StartsWith(Prefix, StringComparison.Ordinal))
-            throw new InvalidOperationException("The text was not protected.");
-
-        return Encoding.UTF8.GetString(Convert.FromBase64String(protectedText[Prefix.Length..]));
+        return protectedText.StartsWith(Prefix, StringComparison.Ordinal)
+            ? Encoding.UTF8.GetString(Convert.FromBase64String(protectedText[Prefix.Length..]))
+            : throw new InvalidOperationException("The text was not protected.");
     }
 }

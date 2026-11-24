@@ -53,13 +53,17 @@ public sealed class TestAcmeClient(TestTimeProvider time) : IAcmeClient
 
     public Task<IAcmeOrder> CreateOrder(string accountKeyPem, string domain, CancellationToken cancellationToken = default)
     {
-        Func<Exception>? failure;
+        var failure = AddOrder(domain);
+        return Task.FromResult<IAcmeOrder>(new TestAcmeOrder(this, domain, failure));
+    }
+
+    // counts the order, and gives the failure the test set for its domain
+    private Func<Exception>? AddOrder(string domain)
+    {
         lock (_lock) {
             _orders.Add(domain);
-            failure = _failures.GetValueOrDefault(domain);
+            return _failures.GetValueOrDefault(domain);
         }
-
-        return Task.FromResult<IAcmeOrder>(new TestAcmeOrder(this, domain, failure));
     }
 
     // a self-signed certificate of the domain with its key, valid from now on the test's clock for its lifetime
@@ -86,10 +90,7 @@ public sealed class TestAcmeClient(TestTimeProvider time) : IAcmeClient
             if (client.OnValidate != null)
                 await client.OnValidate(this);
 
-            if (failure != null)
-                throw failure();
-
-            return client.Sign(domain);
+            return failure == null ? client.Sign(domain) : throw failure();
         }
     }
 }

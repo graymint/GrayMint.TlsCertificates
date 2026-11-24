@@ -41,6 +41,7 @@ public class TlsDomainCheckOptions
         if (OwnershipFormat == null)
             throw new ArgumentException(
                 $"{nameof(OwnershipFormat)} is required: its {nameof(TlsDomainOwnershipFormat.Purpose)} is the host's own.");
+
         OwnershipFormat.Validate();
 
         if (DnsServers == null)
@@ -48,6 +49,7 @@ public class TlsDomainCheckOptions
         if (!UseSystemDnsServers && DnsServers.Count == 0)
             throw new ArgumentException(
                 $"{nameof(DnsServers)} is empty and {nameof(UseSystemDnsServers)} is off: no lookup could be answered.");
+
         foreach (var server in DnsServers)
             if (server == null || server.Port == 0 || server.Address.Equals(IPAddress.Any) || server.Address.Equals(IPAddress.IPv6Any))
                 throw new ArgumentException($"{nameof(DnsServers)} has an address no lookup can be sent to: '{server}'.");
