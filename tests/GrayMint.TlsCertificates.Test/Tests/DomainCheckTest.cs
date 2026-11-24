@@ -9,7 +9,7 @@ namespace GrayMint.TlsCertificates.Test.Tests;
 // The checks of a user's domain against real DNS servers: the zones of tests/dns, which compose.yaml's CoreDNS serves on
 // port 15353, and on 15354 as a resolver that still caches some records as they were.
 [TestClass]
-public class DomainCheckTest(TestContext testContext)
+public class DomainCheckTest : TestBase
 {
     private const string Target = "target.example.test";
     private const string Purpose = "domain-ownership:";
@@ -20,8 +20,6 @@ public class DomainCheckTest(TestContext testContext)
 
     private static readonly IPEndPoint TestDnsServer = new(IPAddress.Loopback, 15353);
     private static readonly IPEndPoint StaleDnsServer = new(IPAddress.Loopback, 15354);
-
-    private CancellationToken CancellationToken => testContext.CancellationToken;
 
     private static TlsDomainChecker CreateChecker(Action<TlsDomainCheckOptions>? configure = null,
         ITlsDomainDns? hostDns = null, bool addLogging = true)
@@ -45,7 +43,7 @@ public class DomainCheckTest(TestContext testContext)
     [TestMethod]
     public async Task A_domain_whose_cname_names_the_target_points_here()
     {
-        var result = await CreateChecker().CheckTarget("Shop.Example.Test.", CancellationToken);
+        var result = await CreateChecker().CheckTarget("Shop.Example.Test.", TestCt);
 
         Assert.AreEqual(TlsDomainTargetStatus.PointsHere, result.Status);
         Assert.AreEqual(Target, result.Target);
@@ -56,7 +54,7 @@ public class DomainCheckTest(TestContext testContext)
     {
         var checker = CreateChecker(options => options.TargetCName = "Target.EXAMPLE.test.");
 
-        var result = await checker.CheckTarget("upper.example.test", CancellationToken);
+        var result = await checker.CheckTarget("upper.example.test", TestCt);
 
         Assert.AreEqual(TlsDomainTargetStatus.PointsHere, result.Status);
         Assert.AreEqual(Target, checker.TargetCName, "the target to show a user is in its one form");
@@ -65,7 +63,7 @@ public class DomainCheckTest(TestContext testContext)
     [TestMethod]
     public async Task A_domain_whose_cname_names_another_target_says_which()
     {
-        var result = await CreateChecker().CheckTarget("other.example.test", CancellationToken);
+        var result = await CreateChecker().CheckTarget("other.example.test", TestCt);
 
         Assert.AreEqual(TlsDomainTargetStatus.OtherTarget, result.Status);
         Assert.AreEqual("elsewhere.example.test", result.Target);
@@ -74,7 +72,7 @@ public class DomainCheckTest(TestContext testContext)
     [TestMethod]
     public async Task A_domain_that_reaches_the_target_only_through_another_name_does_not_point_here()
     {
-        var result = await CreateChecker().CheckTarget("chain.example.test", CancellationToken);
+        var result = await CreateChecker().CheckTarget("chain.example.test", TestCt);
 
         Assert.AreEqual(TlsDomainTargetStatus.OtherTarget, result.Status);
         Assert.AreEqual("shop.example.test", result.Target);
@@ -85,8 +83,8 @@ public class DomainCheckTest(TestContext testContext)
     {
         var checker = CreateChecker();
 
-        var bare = await checker.CheckTarget("bare.example.test", CancellationToken);
-        var missing = await checker.CheckTarget("missing.example.test", CancellationToken);
+        var bare = await checker.CheckTarget("bare.example.test", TestCt);
+        var missing = await checker.CheckTarget("missing.example.test", TestCt);
 
         Assert.AreEqual(TlsDomainTargetStatus.NoCName, bare.Status);
         Assert.IsNull(bare.Target);
@@ -98,14 +96,14 @@ public class DomainCheckTest(TestContext testContext)
     {
         foreach (var servers in new[] { new[] { StaleDnsServer, TestDnsServer }, new[] { TestDnsServer, StaleDnsServer } }) {
             var result = await CreateChecker(options => options.DnsServers = servers)
-                .CheckTarget("moved.example.test", CancellationToken);
+                .CheckTarget("moved.example.test", TestCt);
 
             Assert.AreEqual(TlsDomainTargetStatus.PointsHere, result.Status, $"servers {string.Join(", ", servers.Select(x => x.Port))}");
         }
 
         // alone, it says where the domain pointed
         var stale = await CreateChecker(options => options.DnsServers = [StaleDnsServer])
-            .CheckTarget("moved.example.test", CancellationToken);
+            .CheckTarget("moved.example.test", TestCt);
 
         Assert.AreEqual(TlsDomainTargetStatus.OtherTarget, stale.Status);
         Assert.AreEqual("old.example.test", stale.Target);
@@ -116,22 +114,22 @@ public class DomainCheckTest(TestContext testContext)
     {
         var checker = CreateChecker();
 
-        Assert.IsTrue(await checker.HasOwnershipRecord("shop.example.test", "alice", CancellationToken));
-        Assert.IsFalse(await checker.HasOwnershipRecord("shop.example.test", "bob", CancellationToken), "another owner's value");
-        Assert.IsFalse(await checker.HasOwnershipRecord("other.example.test", "alice", CancellationToken), "another domain");
+        Assert.IsTrue(await checker.HasOwnershipRecord("shop.example.test", "alice", TestCt));
+        Assert.IsFalse(await checker.HasOwnershipRecord("shop.example.test", "bob", TestCt), "another owner's value");
+        Assert.IsFalse(await checker.HasOwnershipRecord("other.example.test", "alice", TestCt), "another domain");
     }
 
     [TestMethod]
     public async Task An_ownership_record_a_cname_leads_to_proves_nothing_for_the_domain()
     {
         // _domain-verify.alias is a CNAME to alice's record of shop, which whoever has that name publishes
-        Assert.IsFalse(await CreateChecker().HasOwnershipRecord("alias.example.test", "alice", CancellationToken));
+        Assert.IsFalse(await CreateChecker().HasOwnershipRecord("alias.example.test", "alice", TestCt));
     }
 
     [TestMethod]
     public async Task A_record_in_pieces_is_one_value()
     {
-        Assert.IsTrue(await CreateChecker().HasOwnershipRecord("split.example.test", "carol", CancellationToken));
+        Assert.IsTrue(await CreateChecker().HasOwnershipRecord("split.example.test", "carol", TestCt));
     }
 
     [TestMethod]
@@ -167,10 +165,10 @@ public class DomainCheckTest(TestContext testContext)
         });
 
         await Assert.ThrowsExactlyAsync<TlsDomainLookupException>(() =>
-            checker.CheckTarget("shop.example.test", CancellationToken));
+            checker.CheckTarget("shop.example.test", TestCt));
 
         await Assert.ThrowsExactlyAsync<TlsDomainLookupException>(() =>
-            checker.HasOwnershipRecord("shop.example.test", "alice", CancellationToken));
+            checker.HasOwnershipRecord("shop.example.test", "alice", TestCt));
     }
 
     [TestMethod]
@@ -184,8 +182,8 @@ public class DomainCheckTest(TestContext testContext)
         });
 
         var stopwatch = Stopwatch.StartNew();
-        var target = await checker.CheckTarget("shop.example.test", CancellationToken);
-        var owned = await checker.HasOwnershipRecord("shop.example.test", "alice", CancellationToken);
+        var target = await checker.CheckTarget("shop.example.test", TestCt);
+        var owned = await checker.HasOwnershipRecord("shop.example.test", "alice", TestCt);
 
         Assert.AreEqual(TlsDomainTargetStatus.PointsHere, target.Status);
         Assert.IsTrue(owned);
@@ -202,7 +200,7 @@ public class DomainCheckTest(TestContext testContext)
             options.LookupTimeout = TimeSpan.FromSeconds(10);
         });
 
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
         cancellation.CancelAfter(TimeSpan.FromMilliseconds(300));
 
         var stopwatch = Stopwatch.StartNew();
@@ -217,10 +215,10 @@ public class DomainCheckTest(TestContext testContext)
         var dns = new TestDomainDns { CName = Target };
         var checker = CreateChecker(hostDns: dns);
 
-        await Assert.ThrowsExactlyAsync<ArgumentException>(() => checker.CheckTarget("not a domain", CancellationToken));
-        await Assert.ThrowsExactlyAsync<ArgumentException>(() => checker.CheckTarget("shop.example.com:443", CancellationToken));
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => checker.CheckTarget("not a domain", TestCt));
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => checker.CheckTarget("shop.example.com:443", TestCt));
         await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
-            checker.HasOwnershipRecord("*.example.com", "alice", CancellationToken));
+            checker.HasOwnershipRecord("*.example.com", "alice", TestCt));
 
         Assert.IsEmpty(dns.Lookups);
     }
@@ -231,8 +229,8 @@ public class DomainCheckTest(TestContext testContext)
         var dns = new TestDomainDns { CName = Target };
         var checker = CreateChecker(hostDns: dns);
 
-        var target = await checker.CheckTarget("shop.example.com", CancellationToken);
-        var owned = await checker.HasOwnershipRecord("shop.example.com", "alice", CancellationToken);
+        var target = await checker.CheckTarget("shop.example.com", TestCt);
+        var owned = await checker.HasOwnershipRecord("shop.example.com", "alice", TestCt);
 
         Assert.AreEqual(TlsDomainTargetStatus.PointsHere, target.Status);
         Assert.IsTrue(owned);
@@ -244,7 +242,7 @@ public class DomainCheckTest(TestContext testContext)
     [TestMethod]
     public async Task The_checks_need_no_logging_of_the_host()
     {
-        var result = await CreateChecker(addLogging: false).CheckTarget("shop.example.test", CancellationToken);
+        var result = await CreateChecker(addLogging: false).CheckTarget("shop.example.test", TestCt);
 
         Assert.AreEqual(TlsDomainTargetStatus.PointsHere, result.Status);
     }

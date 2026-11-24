@@ -5,24 +5,22 @@ using Microsoft.Extensions.DependencyInjection;
 namespace GrayMint.TlsCertificates.Test.Tests;
 
 [TestClass]
-public class StoreTest(TestContext testContext)
+public class StoreTest : TestBase
 {
-    private CancellationToken CancellationToken => testContext.CancellationToken;
-
     [TestMethod]
     [EveryDatabase]
     public async Task Domain_the_host_does_not_serve_reads_nothing_from_the_database(TestDatabaseProvider provider)
     {
-        await using var host = await TestTlsHost.Create(provider, cancellationToken: CancellationToken);
+        await using var host = await CreateTestTlsHost(provider);
         var domain = host.Domains.Add();
-        await host.Renew(CancellationToken);
+        await host.Renew();
         host.Domains.Remove(domain);
         host.Commands.Reset();
 
-        Assert.IsNull(await host.Store.GetPfx(domain, CancellationToken));
-        Assert.IsNull(await host.Store.GetPfx("made-up.example.com", CancellationToken));
-        Assert.IsNull(await host.Store.GetKeyAuthorization(domain, "token", CancellationToken));
-        Assert.IsNull(await host.Store.GetPfx("not a domain", CancellationToken));
+        Assert.IsNull(await host.Store.GetPfx(domain, TestCt));
+        Assert.IsNull(await host.Store.GetPfx("made-up.example.com", TestCt));
+        Assert.IsNull(await host.Store.GetKeyAuthorization(domain, "token", TestCt));
+        Assert.IsNull(await host.Store.GetPfx("not a domain", TestCt));
 
         Assert.AreEqual(0, host.Commands.Count);
     }
@@ -31,29 +29,29 @@ public class StoreTest(TestContext testContext)
     [EveryDatabase]
     public async Task Served_domain_with_no_certificate_yet_is_read_once_in_the_miss_time(TestDatabaseProvider provider)
     {
-        await using var host = await TestTlsHost.Create(provider,
-            configure: options => options.MissCacheTimeout = TimeSpan.FromSeconds(10), cancellationToken: CancellationToken);
+        await using var host = await CreateTestTlsHost(provider,
+            configure: options => options.MissCacheTimeout = TimeSpan.FromSeconds(10));
 
         var domain = host.Domains.Add();
         host.Commands.Reset();
 
-        Assert.IsNull(await host.Store.GetPfx(domain, CancellationToken));
-        Assert.IsNull(await host.Store.GetPfx(domain, CancellationToken));
+        Assert.IsNull(await host.Store.GetPfx(domain, TestCt));
+        Assert.IsNull(await host.Store.GetPfx(domain, TestCt));
         Assert.AreEqual(1, host.Commands.Count);
 
         // a certificate issued meanwhile is served once the miss time is over
-        await host.Renew(CancellationToken);
-        Assert.IsNull(await host.Store.GetPfx(domain, CancellationToken));
+        await host.Renew();
+        Assert.IsNull(await host.Store.GetPfx(domain, TestCt));
         host.Time.Advance(TimeSpan.FromSeconds(10));
-        Assert.IsNotNull(await host.Store.GetPfx(domain, CancellationToken));
+        Assert.IsNotNull(await host.Store.GetPfx(domain, TestCt));
     }
 
     [TestMethod]
     [EveryDatabase]
     public async Task Challenge_a_stopped_order_left_behind_is_answered_no_more(TestDatabaseProvider provider)
     {
-        await using var host = await TestTlsHost.Create(provider,
-            configure: options => options.ChallengeTimeout = TimeSpan.FromMinutes(15), cancellationToken: CancellationToken);
+        await using var host = await CreateTestTlsHost(provider,
+            configure: options => options.ChallengeTimeout = TimeSpan.FromMinutes(15));
 
         var domain = host.Domains.Add();
         await using var dbContext = host.CreateDbContext();
@@ -65,26 +63,26 @@ public class StoreTest(TestContext testContext)
             CreatedTime = host.Time.GetUtcNow().UtcDateTime
         });
 
-        await dbContext.SaveChangesAsync(CancellationToken);
+        await dbContext.SaveChangesAsync();
 
-        Assert.AreEqual("left-behind.thumbprint", await host.Store.GetKeyAuthorization(domain, "left-behind", CancellationToken));
+        Assert.AreEqual("left-behind.thumbprint", await host.Store.GetKeyAuthorization(domain, "left-behind", TestCt));
 
         host.Time.Advance(TimeSpan.FromMinutes(15) + TimeSpan.FromSeconds(1));
-        Assert.IsNull(await host.Store.GetKeyAuthorization(domain, "left-behind", CancellationToken));
+        Assert.IsNull(await host.Store.GetKeyAuthorization(domain, "left-behind", TestCt));
     }
 
     [TestMethod]
     [EveryDatabase]
     public async Task Status_lists_every_domain_with_its_certificate_and_its_last_order(TestDatabaseProvider provider)
     {
-        await using var host = await TestTlsHost.Create(provider, cancellationToken: CancellationToken);
+        await using var host = await CreateTestTlsHost(provider);
         var issued = host.Domains.Add();
         var failed = host.Domains.Add();
         host.Domains.SetForeign(failed);
-        await host.Renew(CancellationToken);
+        await host.Renew();
 
         await using var scope = host.Services.CreateAsyncScope();
-        var list = await scope.ServiceProvider.GetRequiredService<TlsCertificateService>().List(CancellationToken);
+        var list = await scope.ServiceProvider.GetRequiredService<TlsCertificateService>().List(TestCt);
 
         Assert.AreSequenceEqual([issued, failed], list.Select(x => x.Domain).ToArray(), SequenceOrder.InAnyOrder);
         var issuedInfo = list.Single(x => x.Domain == issued);

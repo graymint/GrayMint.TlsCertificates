@@ -23,6 +23,9 @@ public sealed class TestTlsHost : IAsyncDisposable
     private readonly bool _realAuthority;
 
     public TestDatabaseProvider Provider { get; }
+
+    // the test's token, which every call of this host's takes
+    public CancellationToken CancellationToken { get; }
     public string DatabaseName { get; } = $"test_{Guid.CreateVersion7():N}";
     public TestDomains Domains { get; } = new();
     public TestProtector Protector { get; } = new();
@@ -38,9 +41,10 @@ public sealed class TestTlsHost : IAsyncDisposable
     public TlsCertificateStore Store => Services.GetRequiredService<TlsCertificateStore>();
 
     private TestTlsHost(TestDatabaseProvider provider, Action<TlsCertificatesOptions>? configure,
-        Action<TlsCertificateRenewalOptions>? configureRenewal, bool realAuthority)
+        Action<TlsCertificateRenewalOptions>? configureRenewal, bool realAuthority, CancellationToken cancellationToken)
     {
         Provider = provider;
+        CancellationToken = cancellationToken;
         _configure = configure;
         _configureRenewal = configureRenewal;
         _realAuthority = realAuthority;
@@ -54,7 +58,7 @@ public sealed class TestTlsHost : IAsyncDisposable
         Action<TlsCertificatesOptions>? configure = null, Action<TlsCertificateRenewalOptions>? configureRenewal = null,
         bool realAuthority = false, CancellationToken cancellationToken = default)
     {
-        var host = new TestTlsHost(provider, configure, configureRenewal, realAuthority);
+        var host = new TestTlsHost(provider, configure, configureRenewal, realAuthority, cancellationToken);
         try {
             await host.Services.UseGrayMintTlsCertificates(cancellationToken);
             return host;
@@ -67,9 +71,9 @@ public sealed class TestTlsHost : IAsyncDisposable
     }
 
     // only a name: a setup of the test's choice makes the database
-    public static TestTlsHost CreateEmpty(TestDatabaseProvider provider)
+    public static TestTlsHost CreateEmpty(TestDatabaseProvider provider, CancellationToken cancellationToken = default)
     {
-        return new TestTlsHost(provider, null, null, false);
+        return new TestTlsHost(provider, null, null, false, cancellationToken);
     }
 
     // what a host registers: the module on this database, with the test's domains, protector, clock and authority
@@ -103,16 +107,16 @@ public sealed class TestTlsHost : IAsyncDisposable
     }
 
     // a run of the renewal, as its job runs it
-    public async Task<TlsCertificateRenewalResult> Renew(CancellationToken cancellationToken)
+    public async Task<TlsCertificateRenewalResult> Renew()
     {
         await using var scope = Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<TlsCertificateRenewer>().Run(cancellationToken);
+        return await scope.ServiceProvider.GetRequiredService<TlsCertificateRenewer>().Run(CancellationToken);
     }
 
-    public async Task<TlsCertificateInfo?> GetInfo(string domain, CancellationToken cancellationToken)
+    public async Task<TlsCertificateInfo?> GetInfo(string domain)
     {
         await using var scope = Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<TlsCertificateService>().Get(domain, cancellationToken);
+        return await scope.ServiceProvider.GetRequiredService<TlsCertificateService>().Get(domain, CancellationToken);
     }
 
     // the module's own context, for a test that looks behind its services
